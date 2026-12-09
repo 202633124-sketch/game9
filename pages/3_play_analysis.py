@@ -24,6 +24,18 @@ SAMPLE_ROWS = [
     {"게임종류": "지하철 빈칸 채우기", "거주유형": "타지역 거주자", "점수": 70, "소요시간": 65.0},
 ]
 
+
+def _normalize_game_name(raw_name):
+    if not raw_name:
+        return "기타 게임"
+    s = str(raw_name).strip()
+    if "지하철" in s or "1페이지" in s or "subway" in s.lower():
+        return "지하철 빈칸 채우기"
+    if "스피드" in s or "명소" in s or "2페이지" in s or "speed" in s.lower():
+        return "대표명소 스피드 매칭"
+    return s
+
+
 def load_or_create_data():
     os.makedirs(DATA_DIR, exist_ok=True)
     if not os.path.exists(CSV_PATH):
@@ -31,17 +43,36 @@ def load_or_create_data():
             writer = csv.DictWriter(f, fieldnames=FIELDNAMES)
             writer.writeheader()
             writer.writerows(SAMPLE_ROWS)
+
     rows = []
-    with open(CSV_PATH, mode="r", newline="", encoding="utf-8-sig") as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            rows.append({
-                "게임종류": row["게임종류"],
-                "거주유형": row["거주유형"],
-                "점수": float(row["점수"]),
-                "소요시간": float(row["소요시간"]),
-            })
+    try:
+        with open(CSV_PATH, mode="r", newline="", encoding="utf-8-sig") as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                if not row:
+                    continue
+                game_val = row.get("게임종류") or row.get("페이지") or row.get("game") or "지하철 빈칸 채우기"
+                region_val = row.get("거주유형") or row.get("region") or "부산 거주자"
+                score_raw = row.get("점수") or row.get("score") or 0
+                time_raw = row.get("소요시간") or row.get("소요시간(초)") or row.get("time") or 0
+                try:
+                    score_val = float(score_raw)
+                    time_val = float(time_raw)
+                except (ValueError, TypeError):
+                    continue
+                rows.append({
+                    "게임종류": _normalize_game_name(game_val),
+                    "거주유형": str(region_val).strip(),
+                    "점수": score_val,
+                    "소요시간": time_val,
+                })
+    except Exception:
+        rows = []
+
+    if not rows:
+        return [dict(r) for r in SAMPLE_ROWS]
     return rows
+
 
 records = load_or_create_data()
 
@@ -84,6 +115,7 @@ col3.metric(
 # 5. 거주 유형별 평균 점수 및 소요 시간 비교 (막대그래프)
 st.subheader("3. 거주 유형별 평균 점수 및 소요 시간 비교")
 
+
 def render_bar_chart(title, unit, val1, val2, max_val):
     h1 = int((val1 / max_val) * 180) if max_val > 0 else 0
     h2 = int((val2 / max_val) * 180) if max_val > 0 else 0
@@ -107,6 +139,7 @@ def render_bar_chart(title, unit, val1, val2, max_val):
     </div>
     """
     st.markdown(html, unsafe_allow_html=True)
+
 
 max_t = max(busan_time, other_time, 80.0)
 c_left, c_right = st.columns(2)
