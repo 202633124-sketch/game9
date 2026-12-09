@@ -35,7 +35,7 @@ TEAM = [
 PAGES = [
     ("pages/1_subway_quiz.py", "🚇", "부산 지하철 빈칸 역 채우기", "승하차 인원 비교 그래프"),
     ("pages/2_speed_matching.py", "🧩", "부산 대표명소 및 지명 스피드 매칭", "해당 구 위치 및 한줄소개 차트"),
-    # ("pages/3_play_analysis.py", "📈", "분석 그래프", "거주 유형별 게임기록 분석"),
+    ("pages/3_play_analysis.py", "📈", "분석 그래프", "거주 유형별 게임기록 분석"),
 ]
 # 5) 데이터 출처 (데이터 이름과 어디서 받았는지)
 DATA_SOURCES = [
