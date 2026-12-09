@@ -8,11 +8,6 @@ import pydeck as pdk
 import streamlit as st
 import streamlit.components.v1 as components
 
-# 커스텀 컴포넌트는 반드시 모듈 최상단에서 한 번만 선언해야 합니다
-_COMP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".matching_comp")
-os.makedirs(_COMP_DIR, exist_ok=True)
-_matching_board_component = components.declare_component("busan_matching_board", path=_COMP_DIR)
-
 
 # 1. 검증된 부산 대표 관광지 50곳 데이터 로드 (data/ 폴더 읽기)
 @st.cache_data
@@ -84,7 +79,7 @@ def generate_quiz(df):
     return quiz_df, right_options
 
 
-# 3. HTML5 Canvas 드래그 선 잇기 보드
+# 3. HTML5 Canvas 시각 보드 렌더링
 def render_matching_board(left_items, right_items):
     return f"""
     <!DOCTYPE html>
@@ -104,11 +99,10 @@ def render_matching_board(left_items, right_items):
       .right {{ justify-content: flex-end; padding-left: 22px; }}
       .dot {{ position: absolute; width: 16px; height: 16px; border-radius: 50%; background: #1e88e5; border: 3px solid #fff; box-shadow: 0 0 0 2px #1e88e5; top: 50%; transform: translateY(-50%); }}
       .left .dot {{ right: -9px; }} .right .dot {{ left: -9px; }}
-      .status {{ margin-top: 12px; text-align: center; font-size: 13px; color: #335c85; font-weight: 600; }}
     </style></head><body>
       <div class="board">
         <div class="bar">
-          <span>🖱️ 왼쪽 명소에서 오른쪽 행정구로 마우스를 드래그해 선을 연결하세요!</span>
+          <span>🖱️ 아래 선택 박스에서 매칭을 고른 뒤 채점하세요! (미리보기 연결선 표시)</span>
           <button class="btn" onclick="clearAll()">선 전체 지우기</button>
         </div>
         <div class="grid" id="grid">
@@ -116,7 +110,6 @@ def render_matching_board(left_items, right_items):
           <div class="col" id="lCol"></div>
           <div class="col" id="rCol"></div>
         </div>
-        <div class="status" id="st">현재 연결된 개수: 0 / 5개</div>
       </div>
       <script>
         const L = {json.dumps(left_items, ensure_ascii=False)}, R = {json.dumps(right_items, ensure_ascii=False)};
@@ -124,7 +117,6 @@ def render_matching_board(left_items, right_items):
         const colors = ["#0077cc", "#00a896", "#3a86ff", "#028090", "#4361ee"];
         let conn = {{}}, dragIdx = null, mouse = null;
 
-        function send(val) {{ window.parent.postMessage({{ isStreamlitMessage: true, type: "streamlit:setComponentValue", value: val }}, "*"); }}
         function dotPos(id) {{
           const d = document.getElementById(id).getBoundingClientRect(), g = grid.getBoundingClientRect();
           return {{ x: d.left - g.left + d.width / 2, y: d.top - g.top + d.height / 2 }};
@@ -146,10 +138,6 @@ def render_matching_board(left_items, right_items):
           document.querySelectorAll(".left").forEach((el, i) => el.classList.toggle("on", i in conn));
           const usedR = new Set(Object.values(conn));
           document.querySelectorAll(".right").forEach((el, i) => el.classList.toggle("on", usedR.has(i)));
-          document.getElementById("st").innerText = `현재 연결된 개수: ${{Object.keys(conn).length}} / 5개`;
-          const res = {{}};
-          for (const [l, r] of Object.entries(conn)) res[L[l]] = R[r];
-          send(res);
           draw();
         }}
         function clearAll() {{ conn = {{}}; dragIdx = null; mouse = null; update(); }}
@@ -178,8 +166,6 @@ def render_matching_board(left_items, right_items):
         window.onmouseup = () => {{ if (dragIdx !== null) {{ dragIdx = null; mouse = null; draw(); }} }};
         window.onresize = () => {{ const g = grid.getBoundingClientRect(); cv.width = g.width; cv.height = g.height; draw(); }};
         window.onresize(); update();
-        window.parent.postMessage({{ isStreamlitMessage: true, type: "streamlit:componentReady", apiVersion: 1 }}, "*");
-        window.parent.postMessage({{ isStreamlitMessage: true, type: "streamlit:setFrameHeight", height: 430 }}, "*");
       </script>
     </body></html>
     """
@@ -222,7 +208,7 @@ def main():
 
     st.markdown("""
         <div style="background:linear-gradient(135deg,#0077b6,#00b4d8);padding:18px 24px;border-radius:14px;color:white;margin-bottom:16px;">
-            <p style="margin:0;font-size:15px;font-weight:600;">부산의 인기 관광명소 5곳과 해당하는 행정구(지명)를 빠르게 선으로 연결해 보세요!</p>
+            <p style="margin:0;font-size:15px;font-weight:600;">부산의 인기 관광명소 5곳과 해당하는 행정구(지명)를 빠르게 연결해 보세요!</p>
         </div>
     """, unsafe_allow_html=True)
 
@@ -254,7 +240,7 @@ def main():
         return
 
     col1, col2 = st.columns([3, 1])
-    col1.info("⏱️ **측정 중!** 왼쪽 명소에서 오른쪽 행정구로 마우스를 드래그해 5개를 연결한 뒤 **[연결 완료! 채점하기]**를 누르세요.")
+    col1.info("⏱️ **측정 중!** 아래에서 각 명소에 맞는 행정구를 선택한 뒤 **[연결 완료! 채점하기]**를 누르세요.")
     if col2.button("🔄 새 문제 뽑기", use_container_width=True):
         st.session_state["quiz_df"], st.session_state["right_options"] = generate_quiz(df)
         st.session_state["start_time"] = time.time()
@@ -263,15 +249,31 @@ def main():
         st.rerun()
 
     quiz_df = st.session_state["quiz_df"]
+    right_opts = ["선택하세요"] + st.session_state["right_options"]
 
-    with open(os.path.join(_COMP_DIR, "index.html"), "w", encoding="utf-8") as f:
-        f.write(render_matching_board(quiz_df["name"].tolist(), st.session_state["right_options"]))
+    components.html(
+        render_matching_board(quiz_df["name"].tolist(), st.session_state["right_options"]),
+        height=410,
+    )
 
-    user_matches = _matching_board_component(key=f"board_{st.session_state['reset_token']}", default={})
+    user_matches = {}
+    with st.container(border=True):
+        st.markdown("**명소별 행정구 선택**")
+        for i, r in quiz_df.iterrows():
+            c_left, c_right = st.columns([2, 2])
+            c_left.markdown(f"**{i + 1}. {r['name']}**")
+            picked = c_right.selectbox(
+                f"{r['name']} 행정구",
+                right_opts,
+                key=f"match_{st.session_state['reset_token']}_{i}",
+                label_visibility="collapsed",
+            )
+            if picked != "선택하세요":
+                user_matches[r["name"]] = picked
 
     if st.columns([1, 2, 1])[1].button("✅ 연결 완료! 채점하기", type="primary", use_container_width=True):
-        if not isinstance(user_matches, dict) or len(user_matches) < 5:
-            st.warning("⚠️ 5개 명소를 모두 오른쪽 지명과 선으로 연결한 뒤 채점해 주세요!")
+        if len(user_matches) < 5:
+            st.warning("⚠️ 5개 명소의 행정구를 모두 선택한 뒤 채점해 주세요!")
         else:
             elapsed = round(time.time() - st.session_state["start_time"], 1)
             rows = []
