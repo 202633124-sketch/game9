@@ -218,4 +218,94 @@ def save_record_to_csv(new_record):
 # 6. 메인 화면 실행
 def main():
     st.title("🌊 부산 대표명소 & 지명 스피드 매칭")
-    st.
+    st.caption("담당: 권세인(윤리교육과)")
+
+    st.markdown("""
+        <div style="background:linear-gradient(135deg,#0077b6,#00b4d8);padding:18px 24px;border-radius:14px;color:white;margin-bottom:16px;">
+            <p style="margin:0;font-size:15px;font-weight:600;">부산의 인기 관광명소 5곳과 해당하는 행정구(지명)를 빠르게 선으로 연결해 보세요!</p>
+        </div>
+    """, unsafe_allow_html=True)
+
+    with st.container(border=True):
+        idx = 1 if st.session_state.get("player_region") == "타지역 거주자" else 0
+        st.session_state["player_region"] = st.radio(
+            "🏠 플레이어 거주 유형을 선택하세요 (페이지 3 통계 분석에 반영됩니다)",
+            ["부산 거주자", "타지역 거주자"],
+            index=idx,
+            horizontal=True,
+        )
+
+    df = load_busan_data()
+    if df.empty:
+        return
+
+    st.session_state.setdefault("game_started", False)
+    st.session_state.setdefault("page2_records", [])
+
+    if not st.session_state["game_started"]:
+        st.info("👆 위에서 거주 유형을 선택한 뒤 **[🚀 게임 시작]** 버튼을 누르면 문제가 출제되고 시간 측정이 시작됩니다!")
+        if st.columns([1, 2, 1])[1].button("🚀 게임 시작", type="primary", use_container_width=True):
+            st.session_state["quiz_df"], st.session_state["right_options"] = generate_quiz(df)
+            st.session_state["start_time"] = time.time()
+            st.session_state["submitted"] = False
+            st.session_state["game_started"] = True
+            st.session_state["reset_token"] = st.session_state.get("reset_token", 0) + 1
+            st.rerun()
+        return
+
+    col1, col2 = st.columns([3, 1])
+    col1.info("⏱️ **측정 중!** 왼쪽 명소에서 오른쪽 행정구로 마우스를 드래그해 5개를 연결한 뒤 **[연결 완료! 채점하기]**를 누르세요.")
+    if col2.button("🔄 새 문제 뽑기", use_container_width=True):
+        st.session_state["quiz_df"], st.session_state["right_options"] = generate_quiz(df)
+        st.session_state["start_time"] = time.time()
+        st.session_state["submitted"] = False
+        st.session_state["reset_token"] += 1
+        st.rerun()
+
+    quiz_df = st.session_state["quiz_df"]
+
+    with open(os.path.join(_COMP_DIR, "index.html"), "w", encoding="utf-8") as f:
+        f.write(render_matching_board(quiz_df["name"].tolist(), st.session_state["right_options"]))
+
+    user_matches = _matching_board_component(key=f"board_{st.session_state['reset_token']}", default={})
+
+    if st.columns([1, 2, 1])[1].button("✅ 연결 완료! 채점하기", type="primary", use_container_width=True):
+        if not isinstance(user_matches, dict) or len(user_matches) < 5:
+            st.warning("⚠️ 5개 명소를 모두 오른쪽 지명과 선으로 연결한 뒤 채점해 주세요!")
+        else:
+            elapsed = round(time.time() - st.session_state["start_time"], 1)
+            rows = []
+            for _, r in quiz_df.iterrows():
+                chosen = user_matches.get(r["name"], "미선택")
+                ok = (chosen == r["district"])
+                rows.append({"관광명소": r["name"], "내가 선택한 지명": chosen, "정답 지명": r["district"], "결과": "⭕ 정답" if ok else "❌ 오답"})
+
+            score = sum(20 for row in rows if row["결과"] == "⭕ 정답")
+            record = {
+                "페이지": "2페이지 (스피드 매칭)",
+                "거주유형": st.session_state["player_region"],
+                "점수": score,
+                "소요시간(초)": elapsed,
+            }
+
+            st.session_state.update({"submitted": True, "score": score, "elapsed_time": elapsed, "result_df": pd.DataFrame(rows)})
+            st.session_state["page2_records"].append(record)
+            save_record_to_csv(record)
+
+    if st.session_state.get("submitted"):
+        if st.session_state["score"] == 100:
+            st.balloons()
+        st.markdown("---")
+        st.subheader(f"🏆 스피드 매칭 결과 ({st.session_state['player_region']})")
+        c1, c2 = st.columns(2)
+        c1.metric("🎯 최종 점수", f"{st.session_state['score']}점 / 100점")
+        c2.metric("⏱️ 소요 시간", f"{st.session_state['elapsed_time']}초")
+        st.dataframe(st.session_state["result_df"], use_container_width=True, hide_index=True)
+
+        st.subheader("🗺️ 출제된 5개 관광지 지도 & 한줄소개")
+        st.caption("💡 지도 위의 빨간색 핀에 마우스를 올리면 각 관광지의 한줄소개가 표시됩니다.")
+        st.pydeck_chart(create_map_chart(quiz_df))
+
+
+if __name__ == "__main__":
+    main()
